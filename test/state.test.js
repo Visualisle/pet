@@ -187,6 +187,25 @@ describe("resolveDisplayState()", () => {
     assert.strictEqual(api.resolveDisplayState(), "sweeping");
     api.setUpdateVisualState(null);
   });
+
+  it("companion override can mask the display state without mutating the base state", () => {
+    api.sessions.set("s1", rawSession("working"));
+    assert.strictEqual(api.resolveBaseDisplayState(), "working");
+
+    api.setCompanionVisualState("sleeping", "bedtime.svg", 9);
+    assert.strictEqual(api.resolveDisplayState(), "sleeping");
+    assert.strictEqual(api.resolveBaseDisplayState(), "working");
+    assert.strictEqual(api.getSvgOverride("sleeping"), "bedtime.svg");
+
+    api.clearCompanionVisualState();
+    assert.strictEqual(api.resolveDisplayState(), "working");
+  });
+
+  it("companion override still respects higher-priority base states", () => {
+    api.sessions.set("s1", rawSession("error"));
+    api.setCompanionVisualState("sleeping", null, 1);
+    assert.strictEqual(api.resolveDisplayState(), "error");
+  });
 });
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -462,6 +481,15 @@ describe("wake poll behavior", () => {
     fakeCursor.x = 200;
     mock.timers.tick(200);
     assert.strictEqual(api.getCurrentState(), "waking");
+  });
+
+  it("sleeping + bedtime active ignores mouse move", () => {
+    ctx.isCompanionBedtimeActive = () => true;
+    api.applyState("sleeping");
+    mock.timers.tick(500);
+    fakeCursor.x = 200;
+    mock.timers.tick(200);
+    assert.strictEqual(api.getCurrentState(), "sleeping");
   });
 
   it("direct sleep without waking art returns straight to idle on mouse move", () => {

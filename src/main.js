@@ -302,11 +302,13 @@ let hideBubbles = _settingsController.get("hideBubbles");
 let showSessionId = _settingsController.get("showSessionId");
 let soundMuted = _settingsController.get("soundMuted");
 let petHidden = false;
+let _companion = null;
 const DEFAULT_TOGGLE_SHORTCUT = "CommandOrControl+Shift+Alt+C";
 
 function togglePetVisibility() {
   if (!win || win.isDestroyed()) return;
   if (_mini.getMiniTransitioning()) return;
+  if (_companion) _companion.markUserInteraction();
   if (petHidden) {
     win.showInactive();
     if (isLinux) win.setSkipTaskbar(true);
@@ -596,6 +598,7 @@ const _stateCtx = {
     const entry = (stateMap && stateMap[stateKey]) || (themeMap && themeMap[stateKey]);
     return !!(entry && entry.disabled === true);
   },
+  isCompanionBedtimeActive: () => !!(_companion && _companion.isBedtimeActive && _companion.isBedtimeActive()),
   hasAnyEnabledAgent: () => {
     // `get("agents")` returns the live reference (no clone) — we're only
     // reading. Missing agents field falls back to "assume enabled" (the
@@ -613,7 +616,8 @@ const _stateCtx = {
   },
 };
 const _state = require("./state")(_stateCtx);
-const { setState, applyState, updateSession, resolveDisplayState, getSvgOverride,
+const { setState, applyState, updateSession, resolveBaseDisplayState, resolveDisplayState, getSvgOverride,
+        setCompanionVisualState, clearCompanionVisualState,
         enableDoNotDisturb, disableDoNotDisturb, startStaleCleanup, stopStaleCleanup,
         startWakePoll, stopWakePoll, detectRunningAgentProcesses, buildSessionSubmenu,
         startStartupRecovery: _startStartupRecovery } = _state;
@@ -828,6 +832,9 @@ const _menuCtx = {
   set contextMenu(v) { contextMenu = v; },
   enableDoNotDisturb: () => enableDoNotDisturb(),
   disableDoNotDisturb: () => disableDoNotDisturb(),
+  requestTreat: (kind) => _companion ? _companion.requestTreat(kind) : false,
+  requestRoamNow: () => _companion ? _companion.requestRoamNow() : false,
+  markUserInteraction: () => { if (_companion) _companion.markUserInteraction(); },
   enterMiniViaMenu: () => enterMiniViaMenu(),
   exitMiniMode: () => exitMiniMode(),
   getMiniMode: () => _mini.getMiniMode(),
@@ -860,6 +867,32 @@ const _menu = require("./menu")(_menuCtx);
 const { t, buildContextMenu, buildTrayMenu, rebuildAllMenus, createTray,
         destroyTray, showPetContextMenu, popupMenuAt, ensureContextMenuOwner,
         requestAppQuit, applyDockVisibility } = _menu;
+
+const _companionCtx = {
+  get win() { return win; },
+  get sessions() { return sessions; },
+  get currentState() { return _state.getCurrentState(); },
+  resolveBaseDisplayState: () => resolveBaseDisplayState(),
+  get doNotDisturb() { return doNotDisturb; },
+  get petHidden() { return petHidden; },
+  get miniMode() { return _mini.getMiniMode(); },
+  get miniTransitioning() { return _mini.getMiniTransitioning(); },
+  get dragLocked() { return dragLocked; },
+  get menuOpen() { return menuOpen; },
+  get bubbleFollowPet() { return bubbleFollowPet; },
+  get pendingPermissions() { return pendingPermissions; },
+  resolveHint: (token) => themeLoader.resolveHint(token),
+  setCompanionVisualState: (state, svgOverride, priority) => setCompanionVisualState(state, svgOverride, priority),
+  clearCompanionVisualState: () => clearCompanionVisualState(),
+  sendToRenderer,
+  syncHitWin,
+  repositionBubbles: () => repositionFloatingBubbles(),
+  flushRuntimeStateToPrefs,
+  clampToScreen,
+  getNearestWorkArea,
+  resetIdleTimer: () => resetIdleTimer(),
+};
+_companion = require("./companion")(_companionCtx);
 
 // ── Settings subscribers ──
 //
@@ -1838,9 +1871,13 @@ function createWindow() {
     });
   }
 
-  ipcMain.on("show-context-menu", showPetContextMenu);
+  ipcMain.on("show-context-menu", () => {
+    if (_companion) _companion.markUserInteraction();
+    showPetContextMenu();
+  });
 
   ipcMain.on("move-window-by", (event, dx, dy) => {
+    if (_companion) _companion.markUserInteraction();
     if (_mini.getMiniMode() || _mini.getMiniTransitioning()) return;
     const { x, y } = win.getBounds();
     const size = getCurrentPixelSize();
@@ -1863,16 +1900,19 @@ function createWindow() {
   ipcMain.on("drag-lock", (event, locked) => {
     dragLocked = !!locked;
     if (locked) mouseOverPet = true;
+    if (locked && _companion) _companion.markUserInteraction();
   });
 
   // Reaction relay: hitWin → main → renderWin
   ipcMain.on("start-drag-reaction", () => sendToRenderer("start-drag-reaction"));
   ipcMain.on("end-drag-reaction", () => sendToRenderer("end-drag-reaction"));
   ipcMain.on("play-click-reaction", (_, svg, duration) => {
+    if (_companion) _companion.markUserInteraction();
     sendToRenderer("play-click-reaction", svg, duration);
   });
 
   ipcMain.on("drag-end", () => {
+    if (_companion) _companion.markUserInteraction();
     if (!_mini.getMiniMode() && !_mini.getMiniTransitioning()) {
       checkMiniModeSnap();
       // After drag, clamp to the nearest screen (loose clamp during drag allows cross-screen).
@@ -1889,10 +1929,12 @@ function createWindow() {
   });
 
   ipcMain.on("exit-mini-mode", () => {
+    if (_companion) _companion.markUserInteraction();
     if (_mini.getMiniMode()) exitMiniMode();
   });
 
   ipcMain.on("focus-terminal", () => {
+    if (_companion) _companion.markUserInteraction();
     // Find the best session to focus: prefer highest priority (non-idle), then most recent
     let best = null, bestTime = 0, bestPriority = -1;
     for (const [, s] of sessions) {
@@ -1908,6 +1950,7 @@ function createWindow() {
   });
 
   ipcMain.on("show-session-menu", () => {
+    if (_companion) _companion.markUserInteraction();
     popupMenuAt(Menu.buildFromTemplate(buildSessionSubmenu()));
   });
 
@@ -1920,6 +1963,7 @@ function createWindow() {
   startMainTick();
   startHttpServer();
   startStaleCleanup();
+  if (_companion) _companion.start();
   // Wait for renderer to be ready before sending initial state
   // If hooks arrived during startup, respect them instead of forcing idle
   // Also handles crash recovery (render-process-gone → reload)
@@ -2315,6 +2359,7 @@ if (!gotTheLock) {
     _perm.cleanup();
     _server.cleanup();
     _updateBubble.cleanup();
+    if (_companion) _companion.cleanup();
     _state.cleanup();
     _tick.cleanup();
     _mini.cleanup();

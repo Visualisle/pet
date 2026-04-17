@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   onPlayClickReaction: (cb) => ipcRenderer.on("play-click-reaction", (_, svg, duration) => cb(svg, duration)),
   // Sound playback (from main)
   onPlaySound: (cb) => ipcRenderer.on("play-sound", (_, name) => cb(name)),
+  onCompanionScene: (cb) => ipcRenderer.on("companion-scene", (_, scene) => cb(scene)),
+  onCompanionMotion: (cb) => ipcRenderer.on("companion-motion", (_, motion) => cb(motion)),
   // Render window → main (cursor polling control during reactions)
   pauseCursorPolling: () => ipcRenderer.send("pause-cursor-polling"),
   resumeFromReaction: () => ipcRenderer.send("resume-from-reaction"),

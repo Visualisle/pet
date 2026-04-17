@@ -70,6 +70,8 @@
   ],
 
   "displayHintMap": {
+    "companion-walk": "clawd-companion-walk.svg",
+    "companion-sleep-peek": "clawd-sleeping-peek.svg",
     "clawd-working-building.svg": "clawd-working-building.svg",
     "clawd-working-typing.svg": "clawd-working-typing.svg",
     "clawd-working-juggling.svg": "clawd-working-juggling.svg",
@@ -77,6 +79,11 @@
     "clawd-idle-reading.svg": "clawd-idle-reading.svg",
     "clawd-working-debugger.svg": "clawd-working-debugger.svg",
     "clawd-working-thinking.svg": "clawd-working-thinking.svg"
+  },
+
+  "transitions": {
+    "clawd-companion-walk.svg": { "in": 70, "out": 90 },
+    "clawd-sleeping-peek.svg": { "in": 55, "out": 75 }
   },
 
   "timings": {
@@ -109,7 +116,7 @@
     "wide":     { "x": -3, "y": 3, "w": 21, "h": 14 }
   },
   "wideHitboxFiles": ["clawd-error.svg", "clawd-notification.svg", "clawd-working-conducting.svg"],
-  "sleepingHitboxFiles": ["clawd-sleeping.svg", "clawd-collapse-sleep.svg"],
+  "sleepingHitboxFiles": ["clawd-sleeping.svg", "clawd-sleeping-peek.svg", "clawd-collapse-sleep.svg"],
 
   "reactions": {
     "drag":       { "file": "clawd-react-drag.svg" },

@@ -113,6 +113,9 @@ let pendingState = null;
 let eyeResendTimer = null;
 let updateVisualState = null;
 let updateVisualSvgOverride = null;
+let companionVisualState = null;
+let companionVisualSvgOverride = null;
+let companionVisualPriority = -1;
 
 const UPDATE_VISUAL_STATE_MAP = {
   checking: "sweeping",
@@ -288,6 +291,16 @@ function applyResolvedDisplayState() {
   applyState(resolved, getSvgOverride(resolved));
 }
 
+function refreshResolvedDisplayState() {
+  const resolved = resolveDisplayState();
+  const svgOverride = getSvgOverride(resolved);
+  const sameState = resolved === currentState;
+  const sameSvg = (!svgOverride && !currentSvg) || svgOverride === currentSvg;
+  if (!sameState || !sameSvg) {
+    applyState(resolved, svgOverride);
+  }
+}
+
 function playWakeTransitionOrResolve() {
   if (SLEEP_MODE === "direct" && !hasOwnVisualFiles("waking")) {
     applyResolvedDisplayState();
@@ -446,8 +459,10 @@ function startWakePoll() {
   wakePollTimer = setInterval(() => {
     const cursor = _getCursor();
     const moved = cursor.x !== lastWakeCursorX || cursor.y !== lastWakeCursorY;
+    const suppressWakeOnPointer = typeof ctx.isCompanionBedtimeActive === "function"
+      && ctx.isCompanionBedtimeActive();
 
-    if (moved) {
+    if (moved && !suppressWakeOnPointer) {
       stopWakePoll();
       wakeFromDoze();
       return;
@@ -836,7 +851,7 @@ function stopStaleCleanup() {
   if (staleCleanupTimer) { clearInterval(staleCleanupTimer); staleCleanupTimer = null; }
 }
 
-function resolveDisplayState() {
+function resolveBaseDisplayState() {
   let best;
   if (sessions.size === 0) {
     best = "idle";
@@ -857,6 +872,13 @@ function resolveDisplayState() {
   return best;
 }
 
+function resolveDisplayState() {
+  const base = resolveBaseDisplayState();
+  if (!companionVisualState) return base;
+  if ((companionVisualPriority || 0) < (STATE_PRIORITY[base] || 0)) return base;
+  return companionVisualState;
+}
+
 function setUpdateVisualState(kind) {
   if (!kind) {
     updateVisualState = null;
@@ -866,6 +888,28 @@ function setUpdateVisualState(kind) {
   updateVisualState = UPDATE_VISUAL_STATE_MAP[kind] || kind;
   updateVisualSvgOverride = UPDATE_VISUAL_SVG_MAP[kind] || null;
   return updateVisualState;
+}
+
+function setCompanionVisualState(state, svgOverride, priority) {
+  if (!state) {
+    clearCompanionVisualState();
+    return null;
+  }
+  companionVisualState = state;
+  companionVisualSvgOverride = svgOverride || null;
+  companionVisualPriority = Number.isFinite(priority)
+    ? priority
+    : (STATE_PRIORITY[state] || 0);
+  refreshResolvedDisplayState();
+  return companionVisualState;
+}
+
+function clearCompanionVisualState() {
+  if (!companionVisualState && !companionVisualSvgOverride && companionVisualPriority < 0) return;
+  companionVisualState = null;
+  companionVisualSvgOverride = null;
+  companionVisualPriority = -1;
+  refreshResolvedDisplayState();
 }
 
 function getActiveWorkingCount() {
@@ -903,6 +947,9 @@ function getWinningSessionDisplayHint(targetState) {
 }
 
 function getSvgOverride(state) {
+  if (companionVisualState === state && companionVisualSvgOverride && resolveDisplayState() === state) {
+    return companionVisualSvgOverride;
+  }
   if (updateVisualState && state === updateVisualState && updateVisualSvgOverride) {
     return updateVisualSvgOverride;
   }
@@ -1071,7 +1118,8 @@ function cleanup() {
 }
 
 return {
-  setState, applyState, updateSession, resolveDisplayState, resolveVisualBinding, setUpdateVisualState,
+  setState, applyState, updateSession, resolveBaseDisplayState, resolveDisplayState, resolveVisualBinding, setUpdateVisualState,
+  setCompanionVisualState, clearCompanionVisualState,
   enableDoNotDisturb, disableDoNotDisturb,
   startStaleCleanup, stopStaleCleanup, startWakePoll, stopWakePoll,
   getSvgOverride, cleanStaleSessions, startStartupRecovery, refreshTheme,

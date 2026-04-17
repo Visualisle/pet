@@ -25,6 +25,7 @@ const SIZES = {
 const { createTranslator } = require("./i18n");
 
 const { shell } = require("electron");
+const HIDDEN_THEME_IDS = new Set(["static-test"]);
 
 module.exports = function initMenu(ctx) {
   // ── Translation helper (bound to ctx.lang via the shared i18n module) ──
@@ -49,9 +50,31 @@ module.exports = function initMenu(ctx) {
     };
   }
 
+  function buildTreatMenuItems() {
+    if (typeof ctx.requestTreat !== "function") return [];
+    const enabled = !ctx.doNotDisturb && !ctx.petHidden;
+    return [
+      {
+        label: t("walkNow"),
+        enabled: enabled && typeof ctx.requestRoamNow === "function",
+        click: () => setTimeout(() => ctx.requestRoamNow(), 80),
+      },
+      {
+        label: t("feedApple"),
+        enabled,
+        click: () => ctx.requestTreat("apple"),
+      },
+      {
+        label: t("drinkMilk"),
+        enabled,
+        click: () => ctx.requestTreat("milk"),
+      },
+    ];
+  }
+
   // ── Theme submenu builder ──
   function buildThemeSubmenu() {
-    const themes = ctx.discoverThemes ? ctx.discoverThemes() : [];
+    const themes = ctx.discoverThemes ? ctx.discoverThemes().filter((theme) => !HIDDEN_THEME_IDS.has(theme.id)) : [];
     const activeId = ctx.getActiveThemeId ? ctx.getActiveThemeId() : "clawd";
 
     const items = themes.map(theme => ({
@@ -127,6 +150,7 @@ module.exports = function initMenu(ctx) {
         click: () => ctx.doNotDisturb ? ctx.disableDoNotDisturb() : ctx.enableDoNotDisturb(),
       },
       buildMiniModeMenuItem(),
+      ...buildTreatMenuItems(),
       { type: "separator" },
       // The setters route through ctx.settings.applyUpdate(); main.js's
       // settings subscriber handles reposition / menu rebuild / persist.
@@ -292,6 +316,7 @@ module.exports = function initMenu(ctx) {
     owner.show();
     owner.focus();
 
+    if (typeof ctx.markUserInteraction === "function") ctx.markUserInteraction();
     ctx.menuOpen = true;
     menu.popup({
       window: owner,
@@ -448,6 +473,7 @@ module.exports = function initMenu(ctx) {
         label: ctx.doNotDisturb ? t("wake") : t("sleep"),
         click: () => ctx.doNotDisturb ? ctx.disableDoNotDisturb() : ctx.enableDoNotDisturb(),
       },
+      ...buildTreatMenuItems(),
       { type: "separator" },
       {
         label: `${t("sessions")} (${ctx.sessions.size})`,
@@ -535,4 +561,3 @@ module.exports = function initMenu(ctx) {
     requestAppQuit,
   };
 };
-

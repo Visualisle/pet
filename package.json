@@ -30,7 +30,7 @@
     "appId": "com.clawd.on-desk",
     "productName": "Clawd on Desk",
     "mac": {
-      "icon": "assets/icon.png",
+      "icon": "assets/icon.icns",
       "target": [
         {
           "target": "dmg",

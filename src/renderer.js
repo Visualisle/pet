@@ -3,8 +3,10 @@
 // Reactions are triggered via IPC from main (relayed from hit window).
 
 const container = document.getElementById("pet-container");
+const sceneLayer = document.getElementById("scene-layer");
 let clawdEl = document.getElementById("clawd");
 let pendingNext = null;
+let companionSceneTimer = null;
 
 // ── Theme config (injected via preload.js additionalArguments) ──
 let tc = window.themeConfig || {};
@@ -135,9 +137,76 @@ let _transitions = {};  // per-file fade config: { "file.apng": { in: 400, out: 
 let _miniFlipAssets = false; // theme's mini assets drawn in reverse direction
 let _inMiniMode = false;
 
-function applyMiniFlip(el) {
-  if (!el || el.tagName !== "IMG") return;
-  el.style.transform = (_miniFlipAssets && _inMiniMode) ? "scaleX(-1)" : "";
+function clearCompanionScene() {
+  if (companionSceneTimer) {
+    clearTimeout(companionSceneTimer);
+    companionSceneTimer = null;
+  }
+  if (sceneLayer) sceneLayer.replaceChildren();
+}
+
+function appendScenePiece(parent, className, tagName = "div") {
+  const node = document.createElement(tagName);
+  node.className = className;
+  parent.appendChild(node);
+  return node;
+}
+
+function buildCompanionScene(kind) {
+  const root = document.createElement("div");
+  root.className = `companion-scene scene-${kind}`;
+
+  if (kind === "apple") {
+    appendScenePiece(root, "companion-paw companion-paw-apple");
+    const track = appendScenePiece(root, "companion-item-track companion-apple-track");
+    const apple = appendScenePiece(track, "companion-apple");
+    appendScenePiece(apple, "companion-apple-stem");
+    appendScenePiece(apple, "companion-apple-leaf");
+    appendScenePiece(root, "companion-bite-pop bite-pop-1");
+    appendScenePiece(root, "companion-bite-pop bite-pop-2");
+    appendScenePiece(root, "companion-bite-pop bite-pop-3");
+    appendScenePiece(root, "companion-feedback-sparkle sparkle-a");
+    appendScenePiece(root, "companion-feedback-sparkle sparkle-b");
+    appendScenePiece(root, "companion-feedback-heart");
+    return root;
+  }
+
+  if (kind === "milk") {
+    appendScenePiece(root, "companion-paw companion-paw-milk");
+    const track = appendScenePiece(root, "companion-item-track companion-milk-track");
+    const glass = appendScenePiece(track, "companion-milk-glass");
+    appendScenePiece(glass, "companion-milk-fill");
+    appendScenePiece(glass, "companion-milk-glow");
+    appendScenePiece(track, "companion-milk-straw");
+    appendScenePiece(root, "companion-sip-bubble sip-bubble-1");
+    appendScenePiece(root, "companion-sip-bubble sip-bubble-2");
+    appendScenePiece(root, "companion-sip-bubble sip-bubble-3");
+    appendScenePiece(root, "companion-feedback-sparkle sparkle-a");
+    appendScenePiece(root, "companion-feedback-sparkle sparkle-b");
+    appendScenePiece(root, "companion-feedback-heart");
+    return root;
+  }
+
+  return null;
+}
+
+function playCompanionScene(scene) {
+  clearCompanionScene();
+  if (!sceneLayer || !scene || !scene.kind) return;
+  const node = buildCompanionScene(scene.kind);
+  if (!node) return;
+  sceneLayer.appendChild(node);
+  const duration = Number.isFinite(scene.duration) ? scene.duration : 2000;
+  companionSceneTimer = setTimeout(() => {
+    companionSceneTimer = null;
+    if (node.isConnected) node.remove();
+  }, duration);
+}
+
+function applyDisplayFlip(el) {
+  if (!el || (el.tagName !== "IMG" && el.tagName !== "OBJECT")) return;
+  const shouldFlip = (_miniFlipAssets && _inMiniMode) || companionFacingLeft;
+  el.style.transform = shouldFlip ? "scaleX(-1)" : "";
 }
 
 // ── Layered tracking state (multi-layer eye/head/body tracking) ──
@@ -181,6 +250,7 @@ let reactTimer = null;
 let currentIdleSvg = null;    // tracks which SVG is currently showing
 let dndEnabled = false;
 let miniLeftFlip = false;
+let companionFacingLeft = false;
 
 window.electronAPI.onDndChange((enabled) => { dndEnabled = enabled; });
 
@@ -188,12 +258,20 @@ window.electronAPI.onMiniModeChange((enabled, edge) => {
   _inMiniMode = enabled;
   miniLeftFlip = enabled && edge === "left";
   container.classList.toggle("mini-left", miniLeftFlip);
-  applyMiniFlip(clawdEl);
+  applyDisplayFlip(clawdEl);
+  applyDisplayFlip(pendingNext);
   if (miniLeftFlip) {
     applyGlyphFlipCompensation(clawdEl);
   } else {
     removeGlyphFlipCompensation(clawdEl);
   }
+});
+
+window.electronAPI.onCompanionMotion((motion) => {
+  companionFacingLeft = !!(motion && motion.moving && motion.facing === "left");
+  container.classList.toggle("companion-walking", !!(motion && motion.moving));
+  applyDisplayFlip(clawdEl);
+  applyDisplayFlip(pendingNext);
 });
 
 // Counter-flip asymmetric pixel-art glyphs (Zzz) inside SVG defs so they
@@ -355,6 +433,7 @@ function swapToFile(file, state, useObjectChannel) {
     next.id = "clawd";
     next.style.opacity = "0";
     applyObjectScaleStyle(next, file);
+    applyDisplayFlip(next);
 
     const swap = () => {
       if (pendingNext !== next) return;
@@ -403,7 +482,7 @@ function swapToFile(file, state, useObjectChannel) {
     next.id = "clawd";
     next.style.opacity = "0";
     applyObjectScaleStyle(next, file);
-    applyMiniFlip(next);
+    applyDisplayFlip(next);
 
     const swap = () => {
       if (pendingNext !== next) return;
@@ -764,6 +843,14 @@ window.electronAPI.onPlaySound((url) => {
   }
   audio.currentTime = 0;
   audio.play().catch(() => {});
+});
+
+window.electronAPI.onCompanionScene((scene) => {
+  if (!scene) {
+    clearCompanionScene();
+    return;
+  }
+  playCompanionScene(scene);
 });
 
 // --- Wake from doze (smooth eye opening) ---
