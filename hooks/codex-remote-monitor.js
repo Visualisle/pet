@@ -34,7 +34,7 @@ const LOG_EVENT_MAP = {
   "response_item:function_call": "working",
   "response_item:custom_tool_call": "working",
   "response_item:web_search_call": "working",
-  "event_msg:task_complete": "attention",
+  "event_msg:task_complete": "codex-turn-end",
   "event_msg:context_compacted": "sweeping",
   "event_msg:turn_aborted": "idle",
 };
@@ -115,6 +115,22 @@ function processLine(line, entry) {
   const state = LOG_EVENT_MAP[key];
   if (state === undefined || state === null) return;
 
+  if (key === "event_msg:task_started" || key === "event_msg:user_message") {
+    entry.hadToolUse = false;
+  }
+  if (key === "response_item:function_call") {
+    entry.hadToolUse = true;
+  }
+
+  if (state === "codex-turn-end") {
+    const resolved = entry.hadToolUse ? "attention" : "idle";
+    entry.hadToolUse = false;
+    entry.lastState = resolved;
+    entry.lastEventTime = Date.now();
+    postState(entry.sessionId, resolved, key, entry.cwd);
+    return;
+  }
+
   // Avoid spamming same state
   if (state === entry.lastState && state === "working") return;
   entry.lastState = state;
@@ -142,6 +158,7 @@ function pollFile(filePath, fileName) {
       lastEventTime: Date.now(),
       lastState: null,
       partial: "",
+      hadToolUse: false,
     };
     tracked.set(filePath, entry);
   }

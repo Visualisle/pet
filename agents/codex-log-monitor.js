@@ -285,8 +285,13 @@ class CodexLogMonitor {
     if (state === undefined) return; // unmapped event, skip
     if (state === null) return; // explicitly ignored
 
-    // Track tool use per turn — reset on task_started, set on function_call
-    if (key === "event_msg:task_started") {
+    // Track tool use per turn — reset on task_started and on user follow-ups
+    // that land before the current turn closes. Codex can emit extra
+    // user_message records inside an already-running turn; if we keep the
+    // previous hadToolUse=true sticky across those follow-ups, the eventual
+    // task_complete looks like a fresh "happy" completion right after the
+    // user speaks.
+    if (key === "event_msg:task_started" || key === "event_msg:user_message") {
       tracked.hadToolUse = false;
     }
     if (key === "response_item:function_call") {
